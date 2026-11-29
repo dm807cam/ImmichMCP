@@ -13,6 +13,7 @@ A Model Context Protocol (MCP) server for [Immich](https://immich.app/) - the se
 - **Tags**: Organize assets with custom tags
 - **Shared Links**: Create shareable URLs for albums and assets
 - **Activities**: Add comments and likes to albums/assets
+- **Similar Shots**: Finds series of photos of the same scene taken seconds apart, picks the best shot (with optional visual review) and trashes or stacks the rest
 - **Duplicate Cleanup**: Ranks every Immich duplicate group, keeps the best copy and suggests the rest for deletion
 - **Library Cleanup**: Finds screenshots, screen recordings, messenger forwards, memes, documents and web junk
 
@@ -38,7 +39,7 @@ dotnet test ImmichMCP.Tests/ImmichMCP.Tests.csproj --filter "Category=Integratio
 ```
 
 Mutation coverage (create/update/delete paths) is disabled by default. Enable it explicitly
-to also run the full 53-tool smoke:
+to also run the full 56-tool smoke:
 
 ```bash
 export IMMICH_INTEGRATION_MUTATION_TESTS=true
@@ -48,13 +49,13 @@ dotnet test ImmichMCP.Tests/ImmichMCP.Tests.csproj --filter "Category=Integratio
 (If your Immich runs somewhere not directly reachable, point `IMMICH_BASE_URL` at it however
 you normally reach it — e.g. a port-forward or tunnel — before running the tests.)
 
-With mutation coverage enabled, `ToolCoverageIntegrationTests` exercises **all 53 tools**
+With mutation coverage enabled, `ToolCoverageIntegrationTests` exercises **all 56 tools**
 against the live server. It is strictly non-destructive to existing data: every mutation
 runs on throwaway fixtures the test creates (uploaded PNGs, an album, a tag, shared links,
 an activity) and teardown deletes only those; the two tools that would mutate real,
 un-creatable data (`immich_people_update`, `immich_people_merge`) are exercised with bogus
-IDs only and must refuse safely. The same applies to `immich_duplicates_resolve` and
-`immich_duplicates_dismiss`, which run only against bogus duplicate-group IDs.
+IDs only and must refuse safely. The same applies to `immich_duplicates_resolve`,
+`immich_duplicates_dismiss` and `immich_similar_resolve`, which run only against bogus IDs.
 
 ## Deployment
 
@@ -258,6 +259,14 @@ Or with Docker:
 | `immich_duplicates_resolve` | Keep the best copy and trash the rest (preview unless `confirm: true`; low-confidence groups skipped by default) |
 | `immich_duplicates_dismiss` | Mark groups as "not duplicates" without touching any asset |
 
+### Similar Shots
+
+| Tool | Description |
+|------|-------------|
+| `immich_similar_list` | Find series of similar (not identical) shots of the same scene, with a suggested best shot and the rest suggested for deletion |
+| `immich_similar_review` | Return a series' photos as inline images so the model can compare sharpness, eyes, expressions and framing |
+| `immich_similar_resolve` | Keep the chosen shot and trash the others (merging albums/tags/favorite/rating), or stack them behind it; preview unless `confirm: true` |
+
 ### Cleanup
 
 | Tool | Description |
@@ -267,6 +276,31 @@ Or with Docker:
 ## Duplicate & Cleanup Suggestions
 
 Both features are **read-only until you confirm**. They explain every suggestion so you can review it first.
+
+### Picking the best of several similar shots
+
+Immich's duplicate detection only finds near-identical copies. Five tries of the same group photo
+or sunset are usually too different to be flagged, so `immich_similar_list` finds them on its own:
+
+1. **Grouping**: photos are ordered by capture time. A photo joins the current series when it was taken
+   within `maxGapSeconds` (default 30 s) of the previous shot, the series spans at most `maxSpanSeconds`
+   (default 3 min), it was not taken more than 150 m away (when both have GPS), and it looks like a shot already in the
+   series. To check that, the tool compares the [ThumbHash](https://evanw.github.io/thumbhash/) previews Immich stores
+   for every asset, so nothing is downloaded. Raise `minSimilarity` (default 0.75) to make it stricter.
+   Stacked photos and screenshots are skipped.
+2. **Best shot**: within one scene and camera, a photo that needs more bytes per pixel holds more fine detail,
+   which mostly means it is sharper, because blur and camera shake compress well. That is combined with the number
+   of recognised people visible, a faster shutter, lower ISO, and your favorites, ratings and edits.
+3. **Visual check**: closed eyes and expressions can't be seen in metadata. For low or medium confidence series,
+   `immich_similar_review` returns the shots as small inline images labelled "Photo 1…N", so the model can look
+   at them and pick the keeper. This works regardless of `DOWNLOAD_MODE`.
+4. **Apply**: `immich_similar_resolve` takes `keepId:otherId,otherId;…`. With `action: "trash"` the series is
+   grouped as an Immich duplicate group and resolved, so albums, tags, favorite, rating and description move to the
+   kept photo before the others go to the trash. With `action: "stack"` nothing is deleted: the best shot becomes
+   the top of an Immich stack and the alternatives stay available behind it.
+
+Scans are bounded (`maxScan`, default 5000 photos). Continue with `takenAfter` = `continue_taken_after` from the
+previous response.
 
 ### Choosing the best duplicate
 
@@ -325,6 +359,12 @@ Create a new album called "2026 Winter Vacation" and add all photos from January
 
 ```
 Find photos of sunset at the beach
+```
+
+### Pick the best of burst / repeated shots
+
+```
+Go through my photos from the summer holiday, find series of similar shots, look at them and keep only the best of each
 ```
 
 ### Clean up duplicates

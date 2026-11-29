@@ -10,7 +10,7 @@ using ImmichMCP.Tools;
 namespace ImmichMCP.Tests.Integration;
 
 /// <summary>
-/// Exercises every one of the 53 MCP tools against a LIVE Immich instance.
+/// Exercises every one of the 56 MCP tools against a LIVE Immich instance.
 ///
 /// SAFETY CONTRACT (do not weaken): this test never creates, mutates, or deletes any
 /// pre-existing library data. Every mutation runs on throwaway fixtures created by the
@@ -50,12 +50,13 @@ public class ToolCoverageIntegrationTests
         "immich_activities_list", "immich_activities_create", "immich_activities_delete", "immich_activities_statistics",
         "immich_duplicates_list", "immich_duplicates_resolve", "immich_duplicates_dismiss",
         "immich_cleanup_candidates",
+        "immich_similar_list", "immich_similar_review", "immich_similar_resolve",
     };
 
     [MutationIntegrationFact]
     public async Task AllTools_ExercisedSafely_AgainstLiveImmich()
     {
-        AllToolNames.Should().HaveCount(53, "the fixed tool list must cover all 53 tools");
+        AllToolNames.Should().HaveCount(56, "the fixed tool list must cover all 56 tools");
 
         var settings = IntegrationTestSettings.Load();
         var client = settings.CreateClient();
@@ -201,6 +202,9 @@ public class ToolCoverageIntegrationTests
             // SAFETY: bogus group IDs only — the tools must refuse, never touch real duplicate groups.
             await SafeReject("immich_duplicates_resolve", () => DuplicateTools.Resolve(client, duplicateIds: Bogus, confirm: true));
             await SafeReject("immich_duplicates_dismiss", () => DuplicateTools.Dismiss(client, Bogus));
+            await Ok("immich_similar_list", () => SimilarTools.List(client, maxScan: 500, limit: 1));
+            // SAFETY: bogus IDs only — must refuse before touching anything.
+            await SafeReject("immich_similar_resolve", () => SimilarTools.Resolve(client, $"{Bogus}:{Bogus2}", confirm: true));
 
             // ===================== PEOPLE (5) — reads real (read-only), mutations bogus-only =====================
             var peopleRes = await Ok("immich_people_list", () => PeopleTools.List(client, size: 1));
@@ -251,6 +255,7 @@ public class ToolCoverageIntegrationTests
             {
                 await Ok("immich_assets_get", () => AssetTools.Get(client, asset1));
                 await Ok("immich_assets_exif", () => AssetTools.GetExif(client, asset1));
+                await Ok("immich_similar_review", async () => FirstText(await SimilarTools.Review(client, asset1)));
                 await Ok("immich_assets_download_original", async () => FirstText(await AssetTools.DownloadOriginal(client, asset1)));
                 await Ok("immich_assets_download_thumbnail", async () => FirstText(await AssetTools.DownloadThumbnail(client, asset1)));
                 await Ok("immich_assets_update", () => AssetTools.Update(client, asset1, isFavorite: true, description: "mcp tool test"));

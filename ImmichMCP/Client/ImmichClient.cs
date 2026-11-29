@@ -341,6 +341,20 @@ public class ImmichClient
         => await DownloadBytesAsync($"api/assets/{id}/thumbnail?size=preview", cancellationToken).ConfigureAwait(false);
 
     /// <summary>
+    /// Downloads a rendition of an asset: "thumbnail" (small, ~250 px) or "preview" (~1440 px).
+    /// </summary>
+    public async Task<(byte[] Bytes, string MimeType)> DownloadAssetThumbnailAsync(string id, string size, CancellationToken cancellationToken = default)
+        => await DownloadBytesAsync($"api/assets/{id}/thumbnail?size={Uri.EscapeDataString(size)}", cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Stacks assets. The first asset becomes the visible primary; the others are tucked behind it.
+    /// </summary>
+    public async Task<StackResponse?> CreateStackAsync(string[] assetIds, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<StackResponse>("api/stacks", new { assetIds }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Downloads the original file bytes for an asset.
     /// </summary>
     public async Task<(byte[] Bytes, string MimeType)> DownloadAssetOriginalAsync(string id, CancellationToken cancellationToken = default)

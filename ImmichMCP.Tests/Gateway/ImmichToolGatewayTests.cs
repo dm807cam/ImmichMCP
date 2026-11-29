@@ -15,7 +15,7 @@ public class ImmichToolGatewayTests
         using var services = CreateServices();
         var registry = services.GetRequiredService<ImmichToolRegistry>();
 
-        registry.Tools.Should().HaveCount(53);
+        registry.Tools.Should().HaveCount(56);
         registry.Categories.Should().BeEquivalentTo(
             "activities",
             "albums",
@@ -26,6 +26,7 @@ public class ImmichToolGatewayTests
             "people",
             "search",
             "shared_links",
+            "similar",
             "tags");
         registry.TryGetTool("immich_search_metadata", out var definition).Should().BeTrue();
         definition.Category.Should().Be("search");
@@ -49,6 +50,9 @@ public class ImmichToolGatewayTests
     [InlineData("immich_duplicates_list", true, "page", "size", "sortBy", "confidence")]
     [InlineData("immich_duplicates_resolve", false, "duplicateIds", "all", "keepAssetIds", "includeLowConfidence", "confirm")]
     [InlineData("immich_duplicates_dismiss", false, "duplicateIds")]
+    [InlineData("immich_similar_list", true, "takenAfter", "takenBefore", "maxGapSeconds", "maxSpanSeconds", "minSimilarity", "minPhotos", "maxScan", "limit", "personIds")]
+    [InlineData("immich_similar_review", true, "assetIds", "size")]
+    [InlineData("immich_similar_resolve", false, "selections", "action", "confirm")]
     [InlineData("immich_cleanup_candidates", true, "categories", "takenAfter", "takenBefore", "maxScan", "startPage", "useSmartSearch", "minConfidence", "includeFavorites", "limit")]
     public void CleanupToolSchemas_ExposeDocumentedParameters(string toolName, bool readOnly, params string[] parameters)
     {
