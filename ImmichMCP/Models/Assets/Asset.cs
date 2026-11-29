@@ -212,6 +212,18 @@ public record AssetStack
 }
 
 /// <summary>
+/// Stack returned by <c>POST /api/stacks</c>.
+/// </summary>
+public record StackResponse
+{
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = string.Empty;
+
+    [JsonPropertyName("primaryAssetId")]
+    public string PrimaryAssetId { get; init; } = string.Empty;
+}
+
+/// <summary>
 /// Asset statistics.
 /// </summary>
 public record AssetStatistics

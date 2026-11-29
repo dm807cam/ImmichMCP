@@ -15,15 +15,18 @@ public class ImmichToolGatewayTests
         using var services = CreateServices();
         var registry = services.GetRequiredService<ImmichToolRegistry>();
 
-        registry.Tools.Should().HaveCount(49);
+        registry.Tools.Should().HaveCount(56);
         registry.Categories.Should().BeEquivalentTo(
             "activities",
             "albums",
             "assets",
+            "cleanup",
+            "duplicates",
             "health",
             "people",
             "search",
             "shared_links",
+            "similar",
             "tags");
         registry.TryGetTool("immich_search_metadata", out var definition).Should().BeTrue();
         definition.Category.Should().Be("search");
@@ -41,6 +44,38 @@ public class ImmichToolGatewayTests
 
         properties.TryGetProperty("color", out _).Should().BeTrue();
         properties.TryGetProperty("name", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("immich_duplicates_list", true, "page", "size", "sortBy", "confidence")]
+    [InlineData("immich_duplicates_resolve", false, "duplicateIds", "all", "keepAssetIds", "includeLowConfidence", "confirm")]
+    [InlineData("immich_duplicates_dismiss", false, "duplicateIds")]
+    [InlineData("immich_similar_list", true, "takenAfter", "takenBefore", "maxGapSeconds", "maxSpanSeconds", "minSimilarity", "minPhotos", "maxScan", "limit", "personIds")]
+    [InlineData("immich_similar_review", true, "assetIds", "size")]
+    [InlineData("immich_similar_resolve", false, "selections", "action", "confirm")]
+    [InlineData("immich_cleanup_candidates", true, "categories", "takenAfter", "takenBefore", "maxScan", "startPage", "useSmartSearch", "minConfidence", "includeFavorites", "limit")]
+    public void CleanupToolSchemas_ExposeDocumentedParameters(string toolName, bool readOnly, params string[] parameters)
+    {
+        using var services = CreateServices();
+        var registry = services.GetRequiredService<ImmichToolRegistry>();
+
+        registry.TryGetTool(toolName, out var definition).Should().BeTrue();
+        definition.IsReadOnly.Should().Be(readOnly);
+        var properties = definition.Tool.ProtocolTool.InputSchema.GetProperty("properties");
+        foreach (var parameter in parameters)
+        {
+            properties.TryGetProperty(parameter, out _).Should().BeTrue($"{toolName} should expose '{parameter}'");
+        }
+    }
+
+    [Fact]
+    public void DuplicatesResolve_IsAnnotatedDestructive()
+    {
+        using var services = CreateServices();
+        var registry = services.GetRequiredService<ImmichToolRegistry>();
+
+        registry.TryGetTool("immich_duplicates_resolve", out var definition).Should().BeTrue();
+        definition.Tool.ProtocolTool.Annotations?.DestructiveHint.Should().BeTrue();
     }
 
     [Fact]

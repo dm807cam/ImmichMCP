@@ -9,6 +9,7 @@ using ImmichMCP.Configuration;
 using ImmichMCP.Models.Common;
 using ImmichMCP.Models.Assets;
 using ImmichMCP.Models.Albums;
+using ImmichMCP.Models.Duplicates;
 using ImmichMCP.Models.People;
 using ImmichMCP.Models.Tags;
 using ImmichMCP.Models.SharedLinks;
@@ -340,6 +341,20 @@ public class ImmichClient
         => await DownloadBytesAsync($"api/assets/{id}/thumbnail?size=preview", cancellationToken).ConfigureAwait(false);
 
     /// <summary>
+    /// Downloads a rendition of an asset: "thumbnail" (small, ~250 px) or "preview" (~1440 px).
+    /// </summary>
+    public async Task<(byte[] Bytes, string MimeType)> DownloadAssetThumbnailAsync(string id, string size, CancellationToken cancellationToken = default)
+        => await DownloadBytesAsync($"api/assets/{id}/thumbnail?size={Uri.EscapeDataString(size)}", cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Stacks assets. The first asset becomes the visible primary; the others are tucked behind it.
+    /// </summary>
+    public async Task<StackResponse?> CreateStackAsync(string[] assetIds, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<StackResponse>("api/stacks", new { assetIds }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Downloads the original file bytes for an asset.
     /// </summary>
     public async Task<(byte[] Bytes, string MimeType)> DownloadAssetOriginalAsync(string id, CancellationToken cancellationToken = default)
@@ -391,6 +406,47 @@ public class ImmichClient
     public async Task<List<ExploreData>?> SearchExploreAsync(CancellationToken cancellationToken = default)
     {
         return await GetAsync<List<ExploreData>>("api/search/explore", cancellationToken).ConfigureAwait(false);
+    }
+
+    #endregion
+
+    #region Duplicates
+
+    /// <summary>
+    /// Gets all duplicate groups detected by Immich for the authenticated user.
+    /// </summary>
+    public async Task<List<DuplicateGroup>> GetDuplicatesAsync(CancellationToken cancellationToken = default)
+    {
+        return await GetAsync<List<DuplicateGroup>>("api/duplicates", cancellationToken).ConfigureAwait(false) ?? [];
+    }
+
+    /// <summary>
+    /// Resolves duplicate groups: keeps the listed assets (merging albums, tags, favorite, rating,
+    /// description and location into a single keeper) and trashes the rest. Immich deletes
+    /// permanently instead of trashing when the server's trash feature is disabled.
+    /// </summary>
+    public async Task<List<DuplicateResolveResult>> ResolveDuplicatesAsync(DuplicateResolveRequest request, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<List<DuplicateResolveResult>>("api/duplicates/resolve", request, cancellationToken).ConfigureAwait(false) ?? [];
+    }
+
+    /// <summary>
+    /// Dismisses duplicate groups ("not duplicates") without touching any asset.
+    /// </summary>
+    public async Task<bool> DismissDuplicatesAsync(string[] duplicateIds, CancellationToken cancellationToken = default)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Delete, "api/duplicates")
+        {
+            Content = JsonContent.Create(new { ids = duplicateIds }, options: JsonOptions)
+        };
+        var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        if (response.IsSuccessStatusCode)
+        {
+            return true;
+        }
+
+        throw await ImmichApiException.FromResponseAsync(response, "DELETE", "api/duplicates", cancellationToken).ConfigureAwait(false);
     }
 
     #endregion

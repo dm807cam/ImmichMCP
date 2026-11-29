@@ -55,7 +55,7 @@ public sealed class ImmichToolGateway
           "type": "object",
           "properties": {
             "categories": {
-              "description": "Tool categories to enable. Supports health, search, assets, albums, people, tags, shared_links, activities, read, and all.",
+              "description": "Tool categories to enable. Supports health, search, assets, albums, people, tags, shared_links, activities, duplicates, similar, cleanup, read, and all.",
               "oneOf": [
                 { "type": "array", "items": { "type": "string" } },
                 { "type": "string" }
