@@ -15,11 +15,13 @@ public class ImmichToolGatewayTests
         using var services = CreateServices();
         var registry = services.GetRequiredService<ImmichToolRegistry>();
 
-        registry.Tools.Should().HaveCount(49);
+        registry.Tools.Should().HaveCount(53);
         registry.Categories.Should().BeEquivalentTo(
             "activities",
             "albums",
             "assets",
+            "cleanup",
+            "duplicates",
             "health",
             "people",
             "search",
@@ -41,6 +43,35 @@ public class ImmichToolGatewayTests
 
         properties.TryGetProperty("color", out _).Should().BeTrue();
         properties.TryGetProperty("name", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("immich_duplicates_list", true, "page", "size", "sortBy", "confidence")]
+    [InlineData("immich_duplicates_resolve", false, "duplicateIds", "all", "keepAssetIds", "includeLowConfidence", "confirm")]
+    [InlineData("immich_duplicates_dismiss", false, "duplicateIds")]
+    [InlineData("immich_cleanup_candidates", true, "categories", "takenAfter", "takenBefore", "maxScan", "startPage", "useSmartSearch", "minConfidence", "includeFavorites", "limit")]
+    public void CleanupToolSchemas_ExposeDocumentedParameters(string toolName, bool readOnly, params string[] parameters)
+    {
+        using var services = CreateServices();
+        var registry = services.GetRequiredService<ImmichToolRegistry>();
+
+        registry.TryGetTool(toolName, out var definition).Should().BeTrue();
+        definition.IsReadOnly.Should().Be(readOnly);
+        var properties = definition.Tool.ProtocolTool.InputSchema.GetProperty("properties");
+        foreach (var parameter in parameters)
+        {
+            properties.TryGetProperty(parameter, out _).Should().BeTrue($"{toolName} should expose '{parameter}'");
+        }
+    }
+
+    [Fact]
+    public void DuplicatesResolve_IsAnnotatedDestructive()
+    {
+        using var services = CreateServices();
+        var registry = services.GetRequiredService<ImmichToolRegistry>();
+
+        registry.TryGetTool("immich_duplicates_resolve", out var definition).Should().BeTrue();
+        definition.Tool.ProtocolTool.Annotations?.DestructiveHint.Should().BeTrue();
     }
 
     [Fact]

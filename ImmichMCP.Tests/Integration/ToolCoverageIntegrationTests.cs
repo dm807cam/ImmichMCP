@@ -10,7 +10,7 @@ using ImmichMCP.Tools;
 namespace ImmichMCP.Tests.Integration;
 
 /// <summary>
-/// Exercises every one of the 49 MCP tools against a LIVE Immich instance.
+/// Exercises every one of the 53 MCP tools against a LIVE Immich instance.
 ///
 /// SAFETY CONTRACT (do not weaken): this test never creates, mutates, or deletes any
 /// pre-existing library data. Every mutation runs on throwaway fixtures created by the
@@ -48,12 +48,14 @@ public class ToolCoverageIntegrationTests
         "immich_shared_links_list", "immich_shared_links_get", "immich_shared_links_create",
         "immich_shared_links_update", "immich_shared_links_delete",
         "immich_activities_list", "immich_activities_create", "immich_activities_delete", "immich_activities_statistics",
+        "immich_duplicates_list", "immich_duplicates_resolve", "immich_duplicates_dismiss",
+        "immich_cleanup_candidates",
     };
 
     [MutationIntegrationFact]
     public async Task AllTools_ExercisedSafely_AgainstLiveImmich()
     {
-        AllToolNames.Should().HaveCount(49, "the fixed tool list must cover all 49 tools");
+        AllToolNames.Should().HaveCount(53, "the fixed tool list must cover all 53 tools");
 
         var settings = IntegrationTestSettings.Load();
         var client = settings.CreateClient();
@@ -192,6 +194,13 @@ public class ToolCoverageIntegrationTests
             await Ok("immich_albums_list", () => AlbumTools.List(client));
             await Ok("immich_tags_list", () => TagTools.List(client));
             await Ok("immich_shared_links_list", () => SharedLinkTools.List(client));
+
+            // ===================== DUPLICATES / CLEANUP — reads real (read-only), mutations bogus-only =====================
+            await Ok("immich_duplicates_list", () => DuplicateTools.List(client, size: 1));
+            await Ok("immich_cleanup_candidates", () => CleanupTools.Candidates(client, maxScan: 500, limit: 1));
+            // SAFETY: bogus group IDs only — the tools must refuse, never touch real duplicate groups.
+            await SafeReject("immich_duplicates_resolve", () => DuplicateTools.Resolve(client, duplicateIds: Bogus, confirm: true));
+            await SafeReject("immich_duplicates_dismiss", () => DuplicateTools.Dismiss(client, Bogus));
 
             // ===================== PEOPLE (5) — reads real (read-only), mutations bogus-only =====================
             var peopleRes = await Ok("immich_people_list", () => PeopleTools.List(client, size: 1));
@@ -352,6 +361,6 @@ public class ToolCoverageIntegrationTests
         var notPassing = status.Where(kv => kv.Value.Item1 != "PASS").Select(kv => kv.Key).ToList();
 
         notPassing.Should().BeEmpty(
-            $"every tool must PASS. {pass}/49 passed.\n{report}");
+            $"every tool must PASS. {pass}/{AllToolNames.Length} passed.\n{report}");
     }
 }

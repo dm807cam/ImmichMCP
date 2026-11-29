@@ -13,6 +13,8 @@ A Model Context Protocol (MCP) server for [Immich](https://immich.app/) - the se
 - **Tags**: Organize assets with custom tags
 - **Shared Links**: Create shareable URLs for albums and assets
 - **Activities**: Add comments and likes to albums/assets
+- **Duplicate Cleanup**: Ranks every Immich duplicate group, keeps the best copy and suggests the rest for deletion
+- **Library Cleanup**: Finds screenshots, screen recordings, messenger forwards, memes, documents and web junk
 
 ## Requirements
 
@@ -36,7 +38,7 @@ dotnet test ImmichMCP.Tests/ImmichMCP.Tests.csproj --filter "Category=Integratio
 ```
 
 Mutation coverage (create/update/delete paths) is disabled by default. Enable it explicitly
-to also run the full 49-tool smoke:
+to also run the full 53-tool smoke:
 
 ```bash
 export IMMICH_INTEGRATION_MUTATION_TESTS=true
@@ -46,12 +48,13 @@ dotnet test ImmichMCP.Tests/ImmichMCP.Tests.csproj --filter "Category=Integratio
 (If your Immich runs somewhere not directly reachable, point `IMMICH_BASE_URL` at it however
 you normally reach it — e.g. a port-forward or tunnel — before running the tests.)
 
-With mutation coverage enabled, `ToolCoverageIntegrationTests` exercises **all 49 tools**
+With mutation coverage enabled, `ToolCoverageIntegrationTests` exercises **all 53 tools**
 against the live server. It is strictly non-destructive to existing data: every mutation
 runs on throwaway fixtures the test creates (uploaded PNGs, an album, a tag, shared links,
 an activity) and teardown deletes only those; the two tools that would mutate real,
 un-creatable data (`immich_people_update`, `immich_people_merge`) are exercised with bogus
-IDs only and must refuse safely.
+IDs only and must refuse safely. The same applies to `immich_duplicates_resolve` and
+`immich_duplicates_dismiss`, which run only against bogus duplicate-group IDs.
 
 ## Deployment
 
@@ -247,6 +250,63 @@ Or with Docker:
 | `immich_activities_delete` | Delete activity |
 | `immich_activities_statistics` | Get activity statistics |
 
+### Duplicates
+
+| Tool | Description |
+|------|-------------|
+| `immich_duplicates_list` | List duplicate groups with a recommended keeper, the copies suggested for deletion, a confidence and the reasons |
+| `immich_duplicates_resolve` | Keep the best copy and trash the rest (preview unless `confirm: true`; low-confidence groups skipped by default) |
+| `immich_duplicates_dismiss` | Mark groups as "not duplicates" without touching any asset |
+
+### Cleanup
+
+| Tool | Description |
+|------|-------------|
+| `immich_cleanup_candidates` | Find screenshots, screen recordings, messenger images, memes, documents/receipts and tiny web images that probably don't belong in the library |
+
+## Duplicate & Cleanup Suggestions
+
+Both features are **read-only until you confirm**. They explain every suggestion so you can review it first.
+
+### Choosing the best duplicate
+
+`immich_duplicates_list` reads the groups found by Immich's duplicate detection (enable it under
+*Administration → Machine Learning → Duplicate Detection*). Each copy is scored relative to the others in its group:
+
+| Signal | Effect |
+|--------|--------|
+| Resolution (pixels) and file size | Dominant: higher resolution and less compression win |
+| Format | RAW > JPEG/HEIC/TIFF > WebP/GIF |
+| Metadata | Capture date, camera make/model, GPS location and lens add points; copies with stripped metadata lose |
+| Curation | Favorite, star rating, Immich edits and live/motion photos add points |
+| File name | Copies (`IMG_1234 (1).jpg`, `… - Kopie.jpg`) and messenger re-compressions (`IMG-20240101-WA0003.jpg`) lose points |
+| Availability | Offline files lose points |
+
+Exactly **one** copy is kept per group. When you keep a single asset, Immich merges the albums, tags, favorite flag,
+best rating, descriptions and location (if unambiguous) of the deleted copies into it, so nothing you curated is lost.
+Each group gets a confidence: `low` means a deleted copy beats the keeper on something important, for example higher
+resolution, a motion part or edits. `immich_duplicates_resolve` skips low-confidence groups unless you choose the
+keeper yourself with `keepAssetIds` or pass `includeLowConfidence: true`.
+
+### Finding media that doesn't belong
+
+`immich_cleanup_candidates` combines three sources:
+
+1. **File-name probes** across the whole library: `Screenshot`, `Bildschirmfoto`, `Capture d'écran`, `RPReplay`,
+   `ScreenRecording`, WhatsApp (`IMG-…-WA…`), Telegram, Signal, `FB_IMG`, and similar names. Folder probes
+   (`/Screenshots/`, `/WhatsApp…`) are included too, which helps for external libraries that keep their folder structure.
+2. **A metadata scan**, limited per call and resumable with `startPage`. It finds PNGs without camera EXIF,
+   exact phone, tablet or monitor screen resolutions, tall phone-screen aspect ratios, Screenshots/WhatsApp/Download
+   folders, tiny images, GIFs and WebPs.
+3. **Optional CLIP smart search** for screenshots, memes, receipts, documents and whiteboards. It only adds weak
+   evidence, which is then combined with the metadata signals.
+
+Signals are combined into a confidence (`high` ≥ 0.85, `medium` ≥ 0.6, `low` ≥ 0.3). Photos with camera EXIF are
+never flagged as screenshots based on their shape or content alone. Favorites and assets rated 3★ or higher are
+excluded by default. `messaging` and `document` results are capped at medium confidence because family photos
+are often shared through messengers. Delete what you agree with using `immich_assets_delete`, which moves files
+to the trash.
+
 ## Example Usage
 
 ### Search for photos from last month
@@ -265,6 +325,18 @@ Create a new album called "2026 Winter Vacation" and add all photos from January
 
 ```
 Find photos of sunset at the beach
+```
+
+### Clean up duplicates
+
+```
+Find my duplicate photos, keep the best version of each and show me what you'd delete
+```
+
+### Remove screenshots and other clutter
+
+```
+Find screenshots and WhatsApp memes from 2025 that I can delete
 ```
 
 ### Bulk archive

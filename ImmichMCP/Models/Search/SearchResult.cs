@@ -150,6 +150,9 @@ public record SmartSearchRequest
 
     [JsonPropertyName("withDeleted")]
     public bool? WithDeleted { get; init; }
+
+    [JsonPropertyName("withExif")]
+    public bool? WithExif { get; init; }
 }
 
 /// <summary>
